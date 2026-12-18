@@ -106,7 +106,7 @@ class Dolphin:
 
         return self._user
 
-    async def turnOnManually(self, user: User, temperature: str, deviceName: str):
+    async def turnOnManually(self, user: User, temperature: str, deviceName: str) -> Any:
         data = {
             "deviceName": deviceName,
             "temperature": temperature,
@@ -116,6 +116,7 @@ class Dolphin:
 
         if not (data := await self.request("/HA/V1/turnOnManually.php", "POST", data)):
             raise DolphinAPIError("Unable to turn on the Dolphin boiler")
+        return data
 
     async def turnOffManually(self, user: User, deviceName: str):
         data = {

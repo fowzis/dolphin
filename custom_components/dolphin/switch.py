@@ -43,6 +43,7 @@ class DropSwitch(CoordinatorEntity, SwitchEntity):
         self._coordinator = coordinator
         self._device = device
         self._is_on = False
+        self._estimated_time = None
         self.entity_id = async_generate_entity_id(DOMAIN + ".{}", None or f"{device}_drop{index}", hass=hass)
 
     def _shower_temperature(self):
@@ -88,6 +89,13 @@ class DropSwitch(CoordinatorEntity, SwitchEntity):
         return abs(target_temperature - shower_temperature) <= 1
 
     @property
+    def extra_state_attributes(self):
+        """Return the estimated target-temperature completion time."""
+        if self.is_on and self._estimated_time is not None:
+            return {"estimated_time": self._estimated_time}
+        return {}
+
+    @property
     def device_info(self) -> DeviceInfo:
         """Return the device info."""
         return DeviceInfo(
@@ -111,8 +119,10 @@ class DropSwitch(CoordinatorEntity, SwitchEntity):
             (current_temp is None or current_temp <= drop_temperature)
             and (not self._coordinator.data[self._device].power or not target_matches)
         ):
-            await self._coordinator.dolphin.turnOnManually(self._coordinator.dolphin._user, drop_temperature,
-                                                           self._device)
+            response = await self._coordinator.dolphin.turnOnManually(
+                self._coordinator.dolphin._user, drop_temperature, self._device
+            )
+            self._estimated_time = self._extract_estimated_time(response)
             self._is_on = True
             await self.coordinator.async_request_refresh()
             self.async_write_ha_state()
@@ -121,8 +131,40 @@ class DropSwitch(CoordinatorEntity, SwitchEntity):
 
         await self._coordinator.dolphin.turnOffManually(self._coordinator.dolphin._user, self._device)
         self._is_on = False
+        self._estimated_time = None
         await self.coordinator.async_request_refresh()
         self.async_write_ha_state()
+
+    @staticmethod
+    def _extract_estimated_time(response):
+        """Extract an estimated completion time from the API response."""
+        if isinstance(response, str):
+            return response
+
+        if not isinstance(response, dict):
+            return None
+
+        normalized_keys = {
+            "estimatedtime",
+            "estimatedtimeminutes",
+            "estimatedcompletiontime",
+            "timetotarget",
+            "remainingtime",
+            "eta",
+            "time",
+        }
+        for key, value in response.items():
+            normalized_key = key.lower().replace("_", "").replace("-", "").replace(" ", "")
+            if normalized_key in normalized_keys:
+                return value
+
+        for value in response.values():
+            if isinstance(value, dict):
+                estimated_time = DropSwitch._extract_estimated_time(value)
+                if estimated_time is not None:
+                    return estimated_time
+
+        return None
 
 
 class ShabbatSwitch(CoordinatorEntity, SwitchEntity):
