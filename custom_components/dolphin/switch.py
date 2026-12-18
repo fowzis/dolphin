@@ -45,18 +45,21 @@ class DropSwitch(CoordinatorEntity, SwitchEntity):
         self._is_on = False
         self.entity_id = async_generate_entity_id(DOMAIN + ".{}", None or f"{device}_drop{index}", hass=hass)
 
+    def _shower_temperature(self):
+        """Return the configured temperature for this shower switch."""
+        shower_temperatures = self._coordinator.data[self._device].showerTemperature
+        if shower_temperatures is None or len(shower_temperatures) <= self._id - 1:
+            return None
+        return shower_temperatures[self._id - 1]["temp"]
+
     @property
     def unique_id(self):
         return self.entity_id
 
     @property
     def name(self):
-        if self._coordinator.data[self._device].showerTemperature != None:
-            showerTemperature = self._coordinator.data[self._device].showerTemperature[self._id - 1]['temp'] if len(
-                self._coordinator.data[self._device].showerTemperature) > self._id - 1 else None
-        else:
-            showerTemperature = None
-        return f"{self._id} Shower - {showerTemperature}°C" if self._id == 1 else f"{self._id} Showers - {showerTemperature}°C"
+        shower_temperature = self._shower_temperature()
+        return f"{self._id} Shower - {shower_temperature}°C" if self._id == 1 else f"{self._id} Showers - {shower_temperature}°C"
 
     @property
     def icon(self):
@@ -67,21 +70,22 @@ class DropSwitch(CoordinatorEntity, SwitchEntity):
         """Return availability."""
         if self._coordinator.data[self._device].shabbat:
             return False
-        if self._coordinator.data[self._device].power and not self._is_on:
-            return False
         if self._coordinator.data[self._device].fixedTemperature:
             return False
-        if self._coordinator.data[self._device].showerTemperature != None:
-            if len(self._coordinator.data[self._device].showerTemperature) > self._id - 1:
-                return True
-
-        return False
+        return self._shower_temperature() is not None
 
     @property
     def is_on(self):
         if not self._coordinator.data[self._device].power:
-            self._is_on = False
-        return self._is_on
+            return False
+
+        target_temperature = self._coordinator.data[self._device].targetTemperature
+        shower_temperature = self._shower_temperature()
+        if target_temperature is None or shower_temperature is None:
+            return self._is_on
+
+        # The API may report the target one degree above the selected preset.
+        return abs(target_temperature - shower_temperature) <= 1
 
     @property
     def device_info(self) -> DeviceInfo:
@@ -95,9 +99,18 @@ class DropSwitch(CoordinatorEntity, SwitchEntity):
     async def async_turn_on(self):
 
         current_temp = self._coordinator.data[self._device].temperature
-        drop_temperature = self._coordinator.data[self._device].showerTemperature[self._id - 1]['temp']
+        drop_temperature = self._shower_temperature()
+        target_temperature = self._coordinator.data[self._device].targetTemperature
+        target_matches = (
+            drop_temperature is not None
+            and target_temperature is not None
+            and abs(target_temperature - drop_temperature) <= 1
+        )
 
-        if current_temp <= drop_temperature and self._coordinator.data[self._device].power == False:
+        if (
+            (current_temp is None or current_temp <= drop_temperature)
+            and (not self._coordinator.data[self._device].power or not target_matches)
+        ):
             await self._coordinator.dolphin.turnOnManually(self._coordinator.dolphin._user, drop_temperature,
                                                            self._device)
             self._is_on = True

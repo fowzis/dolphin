@@ -12,6 +12,10 @@ from .models import User, Device
 _LOGGER = logging.getLogger(__name__)
 
 
+class DolphinAPIError(Exception):
+    """Exception raised when a Dolphin API request fails."""
+
+
 class Dolphin:
     """Main class for handling connections with Dolphin."""
 
@@ -111,7 +115,7 @@ class Dolphin:
         }
 
         if not (data := await self.request("/HA/V1/turnOnManually.php", "POST", data)):
-            pass
+            raise DolphinAPIError("Unable to turn on the Dolphin boiler")
 
     async def turnOffManually(self, user: User, deviceName: str):
         data = {
@@ -121,7 +125,7 @@ class Dolphin:
         }
 
         if not (data := await self.request("/HA/V1/turnOffManually.php", "POST", data)):
-            pass
+            raise DolphinAPIError("Unable to turn off the Dolphin boiler")
 
     async def enableShabbat(self, user: User, deviceName: str):
         data = {
