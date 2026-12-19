@@ -29,6 +29,7 @@ class Device:
     energy: float = 0
     temperature: float = None
     targetTemperature: int = None
+    estimatedTime: Any = None
     showerTemperature: dict[int: int] = None
     shabbat: bool = False
     fixedTemperature: bool = False
@@ -52,6 +53,25 @@ class Device:
 
         if _targetTemperature := data.get("targetTemperature"):
             self.targetTemperature = _targetTemperature if _targetTemperature > 0 else 20
+
+        estimated_time_keys = {
+            "estimatedtime",
+            "estimatedtimeminutes",
+            "estimatedcompletiontime",
+            "timetotarget",
+            "timetoreach",
+            "timetoreachtarget",
+            "estimatedtimetoreach",
+            "estimatedtimetoreachtarget",
+            "estimatedminutes",
+            "remainingtime",
+            "eta",
+        }
+        for key, value in data.items():
+            normalized_key = key.lower().replace("_", "").replace("-", "").replace(" ", "")
+            if normalized_key in estimated_time_keys:
+                self.estimatedTime = value
+                break
 
         if _showerTemperature := data.get("showerTemperature"):
             self.showerTemperature = _showerTemperature

@@ -62,6 +62,14 @@ class PowerSensor(CoordinatorEntity, SensorEntity):
         return self._unit_of_measurement
 
     @property
+    def extra_state_attributes(self):
+        """Return the estimated target-temperature completion time."""
+        estimated_time = self._coordinator.data[self._device].estimatedTime
+        if estimated_time is not None:
+            return {"estimated_time": estimated_time}
+        return {}
+
+    @property
     def device_info(self) -> DeviceInfo:
         """Return the device info."""
         return DeviceInfo(

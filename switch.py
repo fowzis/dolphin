@@ -91,7 +91,7 @@ class DropSwitch(CoordinatorEntity, SwitchEntity):
     @property
     def extra_state_attributes(self):
         """Return the estimated target-temperature completion time."""
-        if self.is_on and self._estimated_time is not None:
+        if self._estimated_time is not None:
             return {"estimated_time": self._estimated_time}
         return {}
 
@@ -123,6 +123,11 @@ class DropSwitch(CoordinatorEntity, SwitchEntity):
                 self._coordinator.dolphin._user, drop_temperature, self._device
             )
             self._estimated_time = self._extract_estimated_time(response)
+            self._coordinator.data[self._device].estimatedTime = (
+                self._estimated_time
+                if self._estimated_time is not None
+                else response
+            )
             self._is_on = True
             await self.coordinator.async_request_refresh()
             self.async_write_ha_state()
@@ -132,14 +137,22 @@ class DropSwitch(CoordinatorEntity, SwitchEntity):
         await self._coordinator.dolphin.turnOffManually(self._coordinator.dolphin._user, self._device)
         self._is_on = False
         self._estimated_time = None
+        self._coordinator.data[self._device].estimatedTime = None
         await self.coordinator.async_request_refresh()
         self.async_write_ha_state()
 
     @staticmethod
     def _extract_estimated_time(response):
         """Extract an estimated completion time from the API response."""
-        if isinstance(response, str):
+        if isinstance(response, (str, int, float)) and not isinstance(response, bool):
             return response
+
+        if isinstance(response, list):
+            for value in response:
+                estimated_time = DropSwitch._extract_estimated_time(value)
+                if estimated_time is not None:
+                    return estimated_time
+            return None
 
         if not isinstance(response, dict):
             return None
@@ -149,13 +162,43 @@ class DropSwitch(CoordinatorEntity, SwitchEntity):
             "estimatedtimeminutes",
             "estimatedcompletiontime",
             "timetotarget",
+            "timetoreach",
+            "timetoreachtarget",
+            "estimatedtimetoreach",
+            "estimatedtimetoreachtarget",
+            "estimatedminutes",
             "remainingtime",
+            "minutes",
             "eta",
             "time",
         }
         for key, value in response.items():
             normalized_key = key.lower().replace("_", "").replace("-", "").replace(" ", "")
-            if normalized_key in normalized_keys:
+            if (
+                normalized_key in normalized_keys
+                or (
+                    isinstance(value, (str, int, float))
+                    and not isinstance(value, bool)
+                    and (
+                        "eta" in normalized_key
+                        or ("estimate" in normalized_key and "time" in normalized_key)
+                        or (
+                            "time" in normalized_key
+                            and any(
+                                term in normalized_key
+                                for term in ("heat", "reach", "target", "remain", "complete")
+                            )
+                        )
+                        or (
+                            "minute" in normalized_key
+                            and any(
+                                term in normalized_key
+                                for term in ("estimate", "remain", "heat", "reach", "target")
+                            )
+                        )
+                    )
+                )
+            ):
                 return value
 
         for value in response.values():
@@ -163,6 +206,24 @@ class DropSwitch(CoordinatorEntity, SwitchEntity):
                 estimated_time = DropSwitch._extract_estimated_time(value)
                 if estimated_time is not None:
                     return estimated_time
+
+        ignored_keys = {
+            "status",
+            "success",
+            "code",
+            "message",
+            "msg",
+            "error",
+        }
+        scalar_values = [
+            value
+            for key, value in response.items()
+            if key.lower() not in ignored_keys
+            and isinstance(value, (str, int, float))
+            and not isinstance(value, bool)
+        ]
+        if len(scalar_values) == 1:
+            return scalar_values[0]
 
         return None
 
